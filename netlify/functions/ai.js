@@ -1,29 +1,29 @@
-const GEMINI_BASE = httpsgenerativelanguage.googleapis.comv1betamodels;
-const GROQ_URL = httpsapi.groq.comopenaiv1chatcompletions;
+const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
+const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 const MAX_PROMPT_CHARS = 35000;
 
 const HEADERS = {
-  Content-Type applicationjson; charset=utf-8,
-  Cache-Control no-store,
-  X-Content-Type-Options nosniff
+  "Content-Type": "application/json; charset=utf-8",
+  "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff"
 };
 
 function jsonResponse(statusCode, payload) {
   return {
     statusCode,
-    headers HEADERS,
-    body JSON.stringify(payload)
+    headers: HEADERS,
+    body: JSON.stringify(payload)
   };
 }
 
 function parseModelJson(rawText) {
-  const cleaned = String(rawText  )
+  const cleaned = String(rawText || "")
     .trim()
-    .replace(^```(json)si, )
-    .replace(s```$i, )
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
     .trim();
   const parsed = JSON.parse(cleaned);
-  if (parsed && !Array.isArray(parsed) && typeof parsed === object) {
+  if (parsed && !Array.isArray(parsed) && typeof parsed === "object") {
     if (Array.isArray(parsed.items)) return parsed.items;
     for (const val of Object.values(parsed)) {
       if (Array.isArray(val)) return val;
@@ -34,23 +34,23 @@ function parseModelJson(rawText) {
 
 async function callGeminiModel(model, prompt, apiKey) {
   const controller = new AbortController();
-  const timer = setTimeout(() = controller.abort(), 8000);
+  const timer = setTimeout(() => controller.abort(), 8000);
 
   try {
-    const res = await fetch(`${GEMINI_BASE}${model}generateContent`, {
-      method POST,
-      headers {
-        Content-Type applicationjson,
-        x-goog-api-key apiKey
+    const res = await fetch(`${GEMINI_BASE}/${model}:generateContent`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey
       },
-      body JSON.stringify({
-        contents [{ role user, parts [{ text prompt }] }],
-        generationConfig {
-          responseMimeType applicationjson,
-          temperature 0.2
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          temperature: 0.2
         }
       }),
-      signal controller.signal
+      signal: controller.signal
     });
 
     const bodyText = await res.text();
@@ -60,15 +60,15 @@ async function callGeminiModel(model, prompt, apiKey) {
     } catch (_) {}
 
     if (!res.ok) {
-      const apiMsg = payload.error.message  `Gemini HTTP ${res.status}`;
+      const apiMsg = payload?.error?.message || `Gemini HTTP ${res.status}`;
       const err = new Error(apiMsg);
       err.status = res.status;
       throw err;
     }
 
-    const candidateText = payload.candidates.[0].content.parts.[0].text;
+    const candidateText = payload?.candidates?.[0]?.content?.parts?.[0]?.text;
     if (!candidateText) {
-      throw new Error(Empty response returned by Gemini.);
+      throw new Error("Empty response returned by Gemini.");
     }
 
     return parseModelJson(candidateText);
@@ -79,32 +79,32 @@ async function callGeminiModel(model, prompt, apiKey) {
 
 async function callGroqModel(model, prompt, apiKey) {
   const controller = new AbortController();
-  const timer = setTimeout(() = controller.abort(), 8500);
+  const timer = setTimeout(() => controller.abort(), 8500);
 
   try {
     const res = await fetch(GROQ_URL, {
-      method POST,
-      headers {
-        Content-Type applicationjson,
-        Authorization `Bearer ${apiKey}`
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`
       },
-      body JSON.stringify({
+      body: JSON.stringify({
         model,
-        temperature 0.2,
-        response_format { type json_object },
-        messages [
+        temperature: 0.2,
+        response_format: { type: "json_object" },
+        messages: [
           {
-            role system,
-            content
-              'You are a precise academic assistant. Always respond with a valid JSON object containing a single key items whose value is the exact JSON array requested by the user.'
+            role: "system",
+            content:
+              'You are a precise academic assistant. Always respond with a valid JSON object containing a single key "items" whose value is the exact JSON array requested by the user.'
           },
           {
-            role user,
-            content prompt
+            role: "user",
+            content: prompt
           }
         ]
       }),
-      signal controller.signal
+      signal: controller.signal
     });
 
     const bodyText = await res.text();
@@ -114,15 +114,15 @@ async function callGroqModel(model, prompt, apiKey) {
     } catch (_) {}
 
     if (!res.ok) {
-      const apiMsg = payload.error.message  `Groq HTTP ${res.status}`;
+      const apiMsg = payload?.error?.message || `Groq HTTP ${res.status}`;
       const err = new Error(apiMsg);
       err.status = res.status;
       throw err;
     }
 
-    const candidateText = payload.choices.[0].message.content;
+    const candidateText = payload?.choices?.[0]?.message?.content;
     if (!candidateText) {
-      throw new Error(Empty response returned by Groq.);
+      throw new Error("Empty response returned by Groq.");
     }
 
     return parseModelJson(candidateText);
@@ -131,75 +131,75 @@ async function callGroqModel(model, prompt, apiKey) {
   }
 }
 
-exports.handler = async (event) = {
-  const geminiKey = (process.env.GEMINI_API_KEY  ).trim();
-  const groqKey = (process.env.GROQ_API_KEY  ).trim();
+exports.handler = async (event) => {
+  const geminiKey = (process.env.GEMINI_API_KEY || "").trim();
+  const groqKey = (process.env.GROQ_API_KEY || "").trim();
 
-  if (event.httpMethod === GET) {
+  if (event.httpMethod === "GET") {
     if (!geminiKey && !groqKey) {
       return jsonResponse(503, {
-        ok false,
-        gemini false,
-        groq false,
-        error Add GEMINI_API_KEY or GROQ_API_KEY in Netlify Environment Variables.
+        ok: false,
+        gemini: false,
+        groq: false,
+        error: "Add GEMINI_API_KEY or GROQ_API_KEY in Netlify Keys and secrets."
       });
     }
     return jsonResponse(200, {
-      ok true,
-      gemini Boolean(geminiKey),
-      groq Boolean(groqKey)
+      ok: true,
+      gemini: Boolean(geminiKey),
+      groq: Boolean(groqKey)
     });
   }
 
-  if (event.httpMethod !== POST) {
-    return jsonResponse(405, { ok false, error Method not allowed. });
+  if (event.httpMethod !== "POST") {
+    return jsonResponse(405, { ok: false, error: "Method not allowed." });
   }
 
   if (!geminiKey && !groqKey) {
     return jsonResponse(503, {
-      ok false,
-      error Server missing API keys. Add GEMINI_API_KEY and GROQ_API_KEY in Netlify.
+      ok: false,
+      error: "Server missing API keys. Add GEMINI_API_KEY and GROQ_API_KEY in Netlify."
     });
   }
 
   let body;
   try {
-    body = JSON.parse(event.body  {});
+    body = JSON.parse(event.body || "{}");
   } catch (_) {
-    return jsonResponse(400, { ok false, error Invalid JSON request body. });
+    return jsonResponse(400, { ok: false, error: "Invalid JSON request body." });
   }
 
-  const prompt = typeof body.prompt === string  body.prompt.trim()  ;
-  const tier = body.tier === quick  quick  default;
+  const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+  const tier = body.tier === "quick" ? "quick" : "default";
   const skipGemini = Boolean(body.skipGemini);
 
   if (!prompt) {
-    return jsonResponse(400, { ok false, error Prompt is required. });
+    return jsonResponse(400, { ok: false, error: "Prompt is required." });
   }
-  if (prompt.length  MAX_PROMPT_CHARS) {
+  if (prompt.length > MAX_PROMPT_CHARS) {
     return jsonResponse(413, {
-      ok false,
-      error `Prompt exceeds maximum allowed length (${MAX_PROMPT_CHARS} characters).`
+      ok: false,
+      error: `Prompt exceeds maximum allowed length (${MAX_PROMPT_CHARS} characters).`
     });
   }
 
   let geminiRateLimited = false;
   let lastError = null;
 
-   1. Primary Engine Google Gemini (automatically resumes once quota resets)
+  // 1. Primary Engine: Google Gemini (automatically resumes once quota resets)
   if (geminiKey && !skipGemini) {
     const geminiModels =
-      tier === quick
-         [gemini-3.5-flash-lite, gemini-4-hydrogen]
-         [gemini-4-hydrogen, gemini-3.8-flash, gemini-3.5-flash-lite];
+      tier === "quick"
+        ? ["gemini-2.5-flash-lite", "gemini-3.5-flash-lite", "gemini-4-hydrogen"]
+        : ["gemini-2.5-flash", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-2.5-flash-lite"];
 
     for (const model of geminiModels) {
       try {
         const data = await callGeminiModel(model, prompt, geminiKey);
         return jsonResponse(200, {
-          ok true,
+          ok: true,
           data,
-          provider Gemini,
+          provider: "Gemini",
           model
         });
       } catch (err) {
@@ -208,7 +208,7 @@ exports.handler = async (event) = {
           geminiRateLimited = true;
           continue;
         }
-        if ([404, 500, 503].includes(err.status)  err.name === AbortError) {
+        if ([404, 500, 503].includes(err.status) || err.name === "AbortError") {
           continue;
         }
         break;
@@ -216,26 +216,26 @@ exports.handler = async (event) = {
     }
   }
 
-   2. Automatic Backup Engine Groq (used seamlessly when Gemini hits quota)
+  // 2. Automatic Backup Engine: Groq (used seamlessly when Gemini hits quota)
   if (groqKey) {
     const groqModels =
-      tier === quick
-         [openaigpt-oss-20b, meta-llamallama-4-scout-17b-16e-instruct]
-         [openaigpt-oss-120b, llama-3.3-70b-versatile, openaigpt-oss-20b];
+      tier === "quick"
+        ? ["openai/gpt-oss-20b", "meta-llama/llama-4-scout-17b-16e-instruct"]
+        : ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b"];
 
     for (const model of groqModels) {
       try {
         const data = await callGroqModel(model, prompt, groqKey);
         return jsonResponse(200, {
-          ok true,
+          ok: true,
           data,
-          provider Groq,
+          provider: "Groq",
           model,
           geminiRateLimited
         });
       } catch (err) {
         lastError = err;
-        if ([400, 404, 429, 500, 503].includes(err.status)  err.name === AbortError) {
+        if ([400, 404, 429, 500, 503].includes(err.status) || err.name === "AbortError") {
           continue;
         }
         break;
@@ -243,13 +243,13 @@ exports.handler = async (event) = {
     }
   }
 
-  const status = lastError.status === 429  429  502;
+  const status = lastError?.status === 429 ? 429 : 502;
   return jsonResponse(status, {
-    ok false,
+    ok: false,
     geminiRateLimited,
-    error
+    error:
       status === 429
-         Both Gemini and Groq free-tier limits are temporarily full. Wait 30 seconds and retry.
-         lastError.message  AI generation failed.
+        ? "Both Gemini and Groq free-tier limits are temporarily full. Wait 30 seconds and retry."
+        : lastError?.message || "AI generation failed."
   });
 };
